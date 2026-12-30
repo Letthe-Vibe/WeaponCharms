@@ -1,6 +1,6 @@
 # WeaponCharms
 
-Physics-driven charms for your weapons in SPT 5.0.x (Single Player Tarkov). By lettheZoka.
+Physics-driven charms for your weapons in SPT 5.0.x. By lettheZoka.
 
 - `Client/`: BepInEx plugin. Placement menu, chain physics and loose charms.
 - `Server/`: server mod. Items, trader offer and loot.
