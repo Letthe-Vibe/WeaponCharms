@@ -1,0 +1,20 @@
+{
+  // Restart the server after changing anything. Delete this file to go back to the defaults.
+  // Reinicia el servidor despues de cambiar algo. Borra este archivo para volver a los valores normales.
+
+  // Out of 100 PMCs, how many carry a charm on their weapon, in their pockets and in their backpack
+  // De cada 100 PMC, cuantos llevan un charm en el arma, en los bolsillos y en la mochila
+  "pmcEnElArma": 10,
+  "pmcEnLosBolsillos": 2,
+  "pmcEnLaMochila": 3,
+
+  // Out of 100 items found in jackets and in duffle bags, how many are a charm
+  // De cada 100 objetos que salen en chaquetas y en bolsas de deporte, cuantos son un charm
+  "chaquetas": 2,
+  "bolsasDeDeporte": 1,
+
+  // Out of 100 small loose items around the map, how many are a charm, and the most per raid
+  // De cada 100 objetos pequenos sueltos por el mapa, cuantos son un charm, y como mucho por incursion
+  "sueltosPorElMapa": 1,
+  "maximoDeSueltos": 3
+}

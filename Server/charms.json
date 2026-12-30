@@ -1,0 +1,58 @@
+{
+  "_ayuda": [
+    "Lista de charms. Se lee al arrancar el servidor.",
+    "pmc y entorno son papeletas de un sorteo: cuando toca un charm, el que tiene 10 sale el doble que el que tiene 5. Con 0 no sale nunca.",
+    "pmc: arma, bolsillos y mochila de los PMC. entorno: chaquetas, bolsas y objetos sueltos.",
+    "Cuantos charms salen en total se decide en config.json, no aqui."
+  ],
+  "charms": [
+    {
+      "archivo": "llavero_figura",
+      "id": "67a0c011eeee3333000000a3",
+      "nombre": "Charm de prueba",
+      "nombreIngles": "Test charm",
+      "descripcion": "",
+      "descripcionIngles": "",
+      "precio": 5000,
+      "pesoKg": 0.02,
+      "pmc": 0,
+      "entorno": 0
+    },
+    {
+      "archivo": "prokillcharm",
+      "id": "67a0c011eeee3333ce7b5014",
+      "nombre": "Amuleto Prokill",
+      "nombreIngles": "Prokill Charm",
+      "descripcion": "\"Prokill\" es un premio de racha de muertes que se le solia dar a los contratistas en las \"Contract Wars\".",
+      "descripcionIngles": "\"Prokill\" is a kill streak reward that used to be given to contractors in \"Contract Wars.\"",
+      "precio": 5000,
+      "pesoKg": 0.02,
+      "pmc": 1,
+      "entorno": 0
+    },
+    {
+      "archivo": "charm_bear",
+      "id": "67a0c011eeee3333cddfeba8",
+      "nombre": "Charm BEAR",
+      "nombreIngles": "BEAR charm",
+      "descripcion": "Un operador de BEAR en miniatura, con su escopeta. Siempre de mal humor.",
+      "descripcionIngles": "A miniature BEAR operator, shotgun included. Always in a bad mood.",
+      "precio": 5000,
+      "pesoKg": 0.02,
+      "pmc": 5,
+      "entorno": 5
+    },
+    {
+      "archivo": "charm_usec",
+      "id": "67a0c011eeee3333c2290742",
+      "nombre": "Charm USEC",
+      "nombreIngles": "USEC charm",
+      "descripcion": "Un operador de USEC en miniatura, con sus cascos y su fusil.",
+      "descripcionIngles": "A miniature USEC operator, complete with headset and rifle.",
+      "precio": 5000,
+      "pesoKg": 0.02,
+      "pmc": 5,
+      "entorno": 5
+    }
+  ]
+}
