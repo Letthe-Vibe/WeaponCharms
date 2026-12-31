@@ -36,7 +36,3 @@ Code comments are in Spanish.
 - The code was written with the help of an AI assistant (Claude, by Anthropic).
 - The BEAR and USEC figures are not included: the mod loads them from the player's own game installation.
 - Escape from Tarkov and its assets belong to Battlestate Games. This is an unofficial fan project, not affiliated with or endorsed by them.
-
-## License
-
-[MIT](LICENSE)
