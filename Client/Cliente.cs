@@ -20,7 +20,7 @@ namespace WeaponCharms.Client;
 
 // Las armas del juego no traen un punto donde pegar el soporte. Este plugin lo crea justo antes
 // de que el juego coloque los accesorios. El llavero cuelga del punto que ya trae el soporte.
-[BepInPlugin("com.letthezoka.weaponcharms", "lettheZoka-WeaponCharms", "1.0.0")]
+[BepInPlugin("com.letthezoka.weaponcharms", "lettheZoka-WeaponCharms", "1.0.1")]
 [BepInDependency("com.sptushonka.core")]
 public class Plugin : BasePlugin
 {
