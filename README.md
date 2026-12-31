@@ -2,6 +2,10 @@
 
 Physics-driven charms for your weapons in SPT 5.0.x. By lettheZoka.
 
+<img width="640" height="360" alt="charm" src="https://github.com/user-attachments/assets/e2a1c387-9389-489c-8841-d23071a466df" />
+
+
+
 - `Client/`: BepInEx plugin. Placement menu, chain physics and loose charms.
 - `Server/`: server mod. Items, trader offer and loot.
 
