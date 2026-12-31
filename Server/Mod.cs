@@ -19,7 +19,7 @@ public record Metadata : IModMetadata
     public string Name { get; init; } = "WeaponCharms";
     public string Author { get; init; } = "lettheZoka";
     public List<string>? Contributors { get; init; }
-    public Version Version { get; init; } = new("1.0.0");
+    public Version Version { get; init; } = new("1.0.1");
     public Range SptVersion { get; init; } = new("~5.0.0");
     public List<string>? Incompatibilities { get; init; }
     public Dictionary<string, Range>? ModDependencies { get; init; }
@@ -30,7 +30,7 @@ public record Metadata : IModMetadata
 
 // Crea el soporte y los charms de charms.json. El soporte va en cualquier arma; el llavero, solo en el soporte
 [Injectable(InjectionType.Singleton, OnLoadOrder.Preload - 1)]
-public class Keychain(CustomItemService items, ItemConfig itemConfig, TemplateTable templates, LocaleTable locales, ModHelper mods) : IOnLoad
+public class Keychain(CustomItemService items, ItemConfig itemConfig, LocaleTable locales, ModHelper mods) : IOnLoad
 {
     // El cliente busca estos mismos nombres
     public const string MountSlot = "mod_charm";       // ranura del arma
@@ -159,7 +159,6 @@ public class Keychain(CustomItemService items, ItemConfig itemConfig, TemplateTa
             });
         }
 
-        Console.WriteLine($"[WeaponCharms] Ranura de soporte en {AddSlots(templates)} armas");
         Ready = true;
         return Task.CompletedTask;
     }
@@ -172,9 +171,9 @@ public class Shop(TradersTable traders, TemplateTable templates) : IOnLoad
     public Task OnLoadAsync(CancellationToken token)
     {
         if (!Keychain.Ready) return Task.CompletedTask;
-        // Armas que otros mods hayan anadido despues
-        var late = Keychain.AddSlots(templates);
-        if (late > 0) Console.WriteLine($"[WeaponCharms] Ranura de soporte en {late} armas de otros mods");
+        // Aqui y no antes: otros mods copian las armas del juego al arrancar, y los hay que fallan con una ranura que no conocen.
+        // Asi tambien la llevan las armas que ellos anaden
+        Console.WriteLine($"[WeaponCharms] Ranura de soporte en {Keychain.AddSlots(templates)} armas");
 
         Sell(new("67a0c011eeee333300000001"), Keychain.MountId, 2000);
         Console.WriteLine("[WeaponCharms] Mechanic (nivel 1) vende el soporte (2000)");
