@@ -20,6 +20,7 @@ namespace WeaponCharms;
 public record Chances
 {
     public double PmcEnElArma { get; init; } = 10;
+    public double DeEsosEnLaPistola { get; init; } = 25;
     public double PmcEnLosBolsillos { get; init; } = 2;
     public double PmcEnLaMochila { get; init; } = 3;
     public double Chaquetas { get; init; } = 2;
@@ -185,7 +186,10 @@ public class Loot(ModHelper mods, LocationTable locations, TemplateTable templat
     private void OnWeapon(BotBaseInventory inventory)
     {
         if (inventory.Items is not { } items) return;
-        foreach (var slot in new[] { nameof(EquipmentSlots.FirstPrimaryWeapon), nameof(EquipmentSlots.SecondPrimaryWeapon), nameof(EquipmentSlots.Holster) })
+        // Si la elegida no lleva o no admite soporte, se prueba con las demas
+        string[] order = [nameof(EquipmentSlots.FirstPrimaryWeapon), nameof(EquipmentSlots.SecondPrimaryWeapon), nameof(EquipmentSlots.Holster)];
+        if (Lucky(_chances.DeEsosEnLaPistola)) order = [order[2], order[0], order[1]];
+        foreach (var slot in order)
         {
             var weapon = items.FirstOrDefault(i => i.SlotId == slot);
             if (weapon == null || !templates.Items.TryGetValue(weapon.Template, out var template)) continue;

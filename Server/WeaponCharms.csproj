@@ -4,7 +4,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <DebugType>none</DebugType>
-    <Version>1.0.1</Version>
+    <Version>1.1.0</Version>
     <SptDir Condition="'$(SptDir)'==''">C:\SPT\SPT_Runtime</SptDir>
   </PropertyGroup>
   <ItemGroup>

@@ -19,7 +19,7 @@ public record Metadata : IModMetadata
     public string Name { get; init; } = "WeaponCharms";
     public string Author { get; init; } = "lettheZoka";
     public List<string>? Contributors { get; init; }
-    public Version Version { get; init; } = new("1.0.1");
+    public Version Version { get; init; } = new("1.1.0");
     public Range SptVersion { get; init; } = new("~5.0.0");
     public List<string>? Incompatibilities { get; init; }
     public Dictionary<string, Range>? ModDependencies { get; init; }
@@ -35,6 +35,9 @@ public class Keychain(CustomItemService items, ItemConfig itemConfig, LocaleTabl
     // El cliente busca estos mismos nombres
     public const string MountSlot = "mod_charm";       // ranura del arma
     public const string CharmSlot = "mod_keychain";    // ranura del soporte
+    // Mas sitio en la base para dogtags: el primero va en la de siempre. El cliente ensena una sola casilla
+    public static readonly string[] TagSlots = ["mod_keychain_2", "mod_keychain_3"];
+    private const string DogtagNode = "6aa0113024680d57d406b661";
     public static readonly MongoId MountId = new("67a0c011eeee3333000000b1");
     // Llaveros comprados con versiones anteriores: siguen valiendo, con el modelo nuevo, para no romper perfiles
     private static readonly MongoId[] OldCharms = [new("67a0c011eeee3333000000a1"), new("67a0c011eeee3333000000a2")];
@@ -122,6 +125,20 @@ public class Keychain(CustomItemService items, ItemConfig itemConfig, LocaleTabl
         return added;
     }
 
+    // La base admite un charm o hasta tres dogtags, no las dos cosas
+    public static int AddDogtags(TemplateTable templates)
+    {
+        var tags = templates.Items.Values.Where(i => i.Type == "Item" && i.Parent == new MongoId(DogtagNode)).Select(i => i.Id).ToList();
+        foreach (var slot in templates.Items[MountId].Properties!.Slots!)
+        {
+            var filter = slot.Properties!.Filters!.First();
+            filter.Filter = [.. filter.Filter!, .. tags];
+        }
+        foreach (var id in Charms.Select(c => new MongoId(c.Id)).Concat(OldCharms))
+            if (templates.Items.TryGetValue(id, out var charm)) charm.Properties!.ConflictingItems = [.. charm.Properties.ConflictingItems ?? [], .. tags];
+        return tags.Count;
+    }
+
     public Task OnLoadAsync(CancellationToken token)
     {
         LocaleDetails Text(string name, string shortName, string text) => new() { Name = name, ShortName = shortName, Description = text };
@@ -130,7 +147,8 @@ public class Keychain(CustomItemService items, ItemConfig itemConfig, LocaleTabl
         var test = list.Bundle(Catalog.TestModel) ?? Catalog.Folder + Catalog.TestModel + ".bundle";
 
         var hook = NewSlot(CharmSlot, new MongoId("67a0c011eeee333300000201"), MountId, [.. list.Charms.Select(c => new MongoId(c.Id)), .. OldCharms]);
-        if (!Create(MountId, "charm_mount_adhesive", list.Bundle("soporte_adhesivo") ?? Catalog.Folder + "soporte_adhesivo.bundle", 0.005, 2000, [hook],
+        if (!Create(MountId, "charm_mount_adhesive", list.Bundle("soporte_adhesivo") ?? Catalog.Folder + "soporte_adhesivo.bundle", 0.005, 2000,
+                [hook, .. TagSlots.Select((name, i) => NewSlot(name, new MongoId($"67a0c011eeee33330000020{i + 2}"), MountId))],
                 Text("Base adhesiva táctica", "Base", "Placa metálica con anilla y adhesivo acrílico de alta resistencia para colgar un charm. Se fija a cualquier superficie plana y limpia del arma, y soporta calor y retroceso. Incluye láminas de repuesto para cambiarla de sitio."),
                 Text("Tactical adhesive mount", "Mount", "Metal plate with a ring and high-strength acrylic adhesive for hanging a charm. Bonds to any flat, clean surface on a weapon and withstands heat and recoil. Includes spare adhesive pads so it can be moved."))) return Task.CompletedTask;
 
@@ -155,6 +173,7 @@ public class Keychain(CustomItemService items, ItemConfig itemConfig, LocaleTabl
             {
                 data![MountSlot.ToUpperInvariant()] = spanish ? "SOPORTE" : "MOUNT";
                 data[CharmSlot.ToUpperInvariant()] = "CHARM";
+                foreach (var name in TagSlots) data[name.ToUpperInvariant()] = "DOGTAG";
                 return data;
             });
         }
@@ -174,6 +193,7 @@ public class Shop(TradersTable traders, TemplateTable templates) : IOnLoad
         // Aqui y no antes: otros mods copian las armas del juego al arrancar, y los hay que fallan con una ranura que no conocen.
         // Asi tambien la llevan las armas que ellos anaden
         Console.WriteLine($"[WeaponCharms] Ranura de soporte en {Keychain.AddSlots(templates)} armas");
+        Console.WriteLine($"[WeaponCharms] La base admite {Keychain.AddDogtags(templates)} dogtags");
 
         Sell(new("67a0c011eeee333300000001"), Keychain.MountId, 2000);
         Console.WriteLine("[WeaponCharms] Mechanic (nivel 1) vende el soporte (2000)");

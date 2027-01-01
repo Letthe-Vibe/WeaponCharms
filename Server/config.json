@@ -8,6 +8,10 @@
   "pmcEnLosBolsillos": 2,
   "pmcEnLaMochila": 3,
 
+  // Out of 100 PMCs with a charm on their weapon, how many have it on the pistol when they carry both
+  // De cada 100 PMC con charm en el arma, cuantos lo llevan en la pistola si tienen las dos
+  "deEsosEnLaPistola": 25,
+
   // Out of 100 items found in jackets and in duffle bags, how many are a charm
   // De cada 100 objetos que salen en chaquetas y en bolsas de deporte, cuantos son un charm
   "chaquetas": 2,
