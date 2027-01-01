@@ -52,7 +52,6 @@ internal static class Hud
             }
         }
         catch (Exception e) { Plugin.L.LogWarning("No se pudo ocultar la barra de abajo: " + e.Message); }
-        Plugin.L.LogInfo($"Interfaz oculta: {Changed.Count} partes, {drags.Count} zonas para girar el arma");
     }
 
     // El juego puede estar todavia haciendo aparecer la pantalla

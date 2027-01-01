@@ -7,6 +7,7 @@ internal sealed class Ghost
 {
     internal const string Name = "fantasma_charm";
     private readonly GameObject _root;
+    private readonly System.Collections.Generic.List<Mesh> _own = new();
 
     internal Ghost(Mount mount, Pose pose)
     {
@@ -23,12 +24,15 @@ internal sealed class Ghost
 
     internal void Remove()
     {
+        foreach (var mesh in _own)
+            if (mesh != null) Object.Destroy(mesh);
+        _own.Clear();
         if (_root == null) return;
         _root.SetActive(false);
         Object.Destroy(_root);
     }
 
-    private static void Copy(Transform from, Transform to, Material material)
+    private void Copy(Transform from, Transform to, Material material)
     {
         for (var i = 0; i < from.childCount; i++)
         {
@@ -43,9 +47,12 @@ internal sealed class Ghost
             copy.localScale = child.localScale;
             var filter = child.GetComponent<MeshFilter>();
             var renderer = child.GetComponent<MeshRenderer>();
-            if (filter != null && renderer != null)
+            if (filter != null && renderer != null && !DressedTag.Hides(renderer))
             {
-                copy.gameObject.AddComponent<MeshFilter>().sharedMesh = filter.sharedMesh;
+                var mesh = filter.sharedMesh;
+                // La cadena de un dogtag se redibuja sin parar: el fantasma se queda con como esta ahora
+                if (child.name == DressedTag.ChainName) _own.Add(mesh = Object.Instantiate(mesh.Cast<Object>()).Cast<Mesh>());
+                copy.gameObject.AddComponent<MeshFilter>().sharedMesh = mesh;
                 // Un charm puede llevar varios materiales, uno por parte de la malla
                 var skins = renderer.sharedMaterials;
                 if (material != null) for (var k = 0; k < skins.Length; k++) skins[k] = material;

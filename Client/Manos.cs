@@ -23,7 +23,7 @@ internal sealed class Hands
 
     private static readonly Dictionary<IntPtr, List<Hands>> All = new();
     private static readonly Finger[] Nobody = Array.Empty<Finger>();
-    private static int _errors, _logs;
+    private static int _errors;
 
     private readonly Player _player;
     private readonly Transform _weapon, _bone;
@@ -43,10 +43,7 @@ internal sealed class Hands
         _joints[1] = Fingers(bones.RightPalm);
         _arms[0] = Forearm(bones.LeftPalm);
         _arms[1] = Forearm(bones.RightPalm);
-        if (_logs++ < 3) Plugin.L.LogInfo($"Manos: {Count(0)} y {Count(1)} dedos, antebrazos {_arms[0].Length} y {_arms[1].Length}");
     }
-
-    private int Count(int hand) => _joints[hand] == null ? 0 : (_joints[hand].Length - 1) / 3;
 
     private static Transform[] Fingers(Transform palm)
     {
@@ -197,7 +194,7 @@ public class HandsPatch : ModulePatch
 // Cada disparo de cualquiera que lleve un charm en el arma
 public class ShotPatch : ModulePatch
 {
-    private static int _errors, _logs;
+    private static int _errors;
 
     protected override MethodBase GetTargetMethod() => AccessTools.Method(typeof(Player), nameof(Player.OnMakingShot));
 
@@ -211,8 +208,7 @@ public class ShotPatch : ModulePatch
             if (weapon == null || !Plugin.HasMount(weapon)) return;
             // Un subfusil empuja menos que una escopeta
             var strength = Mathf.Clamp(Mathf.Sqrt(weapon.Template.TryCast<WeaponTemplate>()?.RecoilForceUp / 120 ?? 1), 0.7f, 1.6f);
-            var count = SwingDriver.Shot(weapon.Id.ToString(), strength);
-            if (_logs++ < 3) Plugin.L.LogInfo($"Disparo: fuerza {strength:F2}, charms movidos {count}");
+            SwingDriver.Shot(weapon.Id.ToString(), strength);
         }
         catch (Exception e)
         {

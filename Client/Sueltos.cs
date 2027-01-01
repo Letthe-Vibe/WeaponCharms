@@ -31,7 +31,7 @@ internal static class Loose
         internal NV[] Rest;
         internal NV Center, Half;            // caja de la figura, vista desde la union con la cadena
         internal int Mask;
-        internal bool Blind, Told;
+        internal bool Blind;
         internal bool Map;                   // lo ha puesto el mapa, no un jugador
         internal bool Wide;                  // la zona para recogerlo ya incluye la cadena
         internal readonly Landing Landing = new();
@@ -41,7 +41,7 @@ internal static class Loose
     // Sitio de la anilla en el modelo recto
     private static readonly Vector3 RingAt = new(Holder.HoleAt.X, Holder.HoleAt.Y, Holder.HoleAt.Z);
     private static float _next;
-    private static int _errors, _logs, _sounds, _ends;
+    private static int _errors;
     private static bool _mute;
     internal static bool Spawning;           // el juego esta colocando un objeto del mapa
 
@@ -140,13 +140,6 @@ internal static class Loose
         if (c.Fall.Asleep && !on)
         {
             if (!c.Wide) Widen(c);
-            if (!c.Told)
-            {
-                c.Told = true;
-                var low = float.MaxValue;
-                for (var i = 0; i < c.Fall.Count - 1; i++) low = Mathf.Min(low, c.Fall.Floors[i].On ? NV.Dot(c.Fall.Point(i), c.Fall.Floors[i].Normal) - c.Fall.Floors[i].Level : 1);
-                if (_ends++ < 5) Plugin.L.LogInfo($"Cadena parada, eslabon mas bajo a {low * 1000:F1} mm del suelo");
-            }
             return;
         }
         var model = c.Ring.parent;
@@ -182,7 +175,7 @@ internal static class Loose
         if (child != null) Fit(child, c, false);
         if (c.Loot.BoundCollider != null) Fit(c.Loot.BoundCollider, c, false);
 
-        c.Mask = Solid(c.Loot, out var layers);
+        c.Mask = Solid(c.Loot);
         // Los del mapa nacen de pie a unos centimetros de la superficie. Los que tira un jugador caen como caigan
         if (c.Map && c.Loot.LastOwner == null) Settle(c, model);
 
@@ -190,7 +183,6 @@ internal static class Loose
         var hook = N(model.position) + NV.Transform(c.Rest[^1], turn);
         var body = c.Loot.RigidBody;
         c.Fall = new Trail(c.Rest, c.Rest[^1] + c.Center, c.Half, Lying.Thin * scale, hook, turn, body == null ? NV.Zero : N(body.GetPointVelocity(U(hook))), c.Seed, Roundness(c.Pieces[^1]));
-        if (_logs++ < 5) Plugin.L.LogInfo($"Charm cayendo con la cadena suelta, cajas {layers}, choca con {c.Mask:X}");
     }
 
     private static readonly HashSet<MaterialType> Soft = new()
@@ -198,8 +190,6 @@ internal static class Loose
         MaterialType.Body, MaterialType.Fabric, MaterialType.GarbagePaper, MaterialType.GenericSoft, MaterialType.GrassHigh, MaterialType.GrassLow, MaterialType.Gravel,
         MaterialType.Mud, MaterialType.Pebbles, MaterialType.Soil, MaterialType.SoilForest, MaterialType.Rubber, MaterialType.Tyre, MaterialType.Swamp, MaterialType.Snow
     };
-
-    private static int _settled;
 
     // De pie solo sobre algo duro, plano y en alto, como una mesa o un estante. En el suelo o en un sofa, tumbado
     private static void Settle(Charm c, Transform model)
@@ -209,15 +199,14 @@ internal static class Loose
             var turn = N(model.rotation);
             var center = N(model.position) + NV.Transform(c.Rest[^1] + c.Center, turn);
             if (MathF.Abs(NV.Transform(NV.UnitZ, turn).Y) < 0.35f) return;
-            var why = "no se ve la superficie";
+            var stands = false;
             var floor = center.Y - c.Half.Z;
             if (Physics.Raycast(U(center), Vector3.down, out var hit, 1.5f, c.Mask, QueryTriggerInteraction.Ignore))
             {
                 floor = hit.point.y;
-                why = hit.normal.y < 0.96f ? "inclinada" : Yielding(c, center, hit.distance) ? "blanda, asiento o basura" : Lying.Raised(N(hit.point), (from, way, far) => Far(c, from, way, far)) ? null : "suelo";
+                stands = hit.normal.y >= 0.96f && !Yielding(c, center, hit.distance) && Lying.Raised(N(hit.point), (from, way, far) => Far(c, from, way, far));
             }
-            if (_settled++ < 10) Plugin.L.LogInfo($"Charm del mapa {(why == null ? "de pie: superficie dura y en alto" : "tumbado: " + why)} ({(hit.collider == null ? "nada" : hit.collider.name)})");
-            if (why == null) return;
+            if (stands) return;
 
             var random = new System.Random(c.Seed);
             var side = random.Next(4);
@@ -291,21 +280,18 @@ internal static class Loose
         }
         catch (Exception e) { Plugin.L.LogWarning("No se pudo leer la forma de un charm: " + e.Message); }
         Shapes[key] = round;
-        Plugin.L.LogInfo($"Forma de la figura para la cadena: {round:F1}");
         return round;
     }
 
     // Las superficies con las que choca de verdad en el juego. El objeto en si esta en una capa que no toca el suelo:
     // quien choca son sus cajas
-    private static int Solid(LootItem loot, out string layers)
+    private static int Solid(LootItem loot)
     {
         var ground = LayerMask.GetMask("Default", "Terrain", "HighPolyCollider", "LowPolyCollider", "DoorLowPolyCollider", "TransparentCollider");
         var mask = 0;
-        layers = "";
         foreach (var box in loot.GetComponentsInChildren<Collider>())
         {
             if (!box.enabled || box.isTrigger) continue;
-            layers += LayerMask.LayerToName(box.gameObject.layer) + " ";
             mask |= Hits(box.gameObject.layer);
         }
         mask &= ground;
@@ -327,7 +313,6 @@ internal static class Loose
         var box = c.Loot.BoundCollider;
         if (box == null) return;
         Fit(box, c, true);
-        if (_ends < 5) Plugin.L.LogInfo($"Zona para recogerlo: {box.size.x * 100:F1} x {box.size.y * 100:F1} x {box.size.z * 100:F1} cm");
     }
 
     private static void Fit(BoxCollider box, Charm c, bool chain)
@@ -439,7 +424,6 @@ internal static class Loose
             var options = PlayOptions.Default.Clone();
             options.volume = Mathf.Clamp(speed / 4, 0.25f, 1);
             audio.PlayAtPoint(at, clip, BetterAudio.AudioSourceGroupType.ItemDrop, 25, ref options, -1);
-            if (_sounds++ < 3) Plugin.L.LogInfo($"Charm contra el suelo a {speed:F1} m/s");
         }
         catch (Exception e)
         {
@@ -485,7 +469,6 @@ internal static class Loose
         // La zona para recogerlo, donde ha quedado
         c.Pieces = pieces.ToArray();
         if (c.Loot.BoundCollider != null) Fit(c.Loot.BoundCollider, c, false);
-        if (_logs++ < 5) Plugin.L.LogInfo("Charm suelto colocado sobre una superficie");
     }
 
     private static Vector3 U(NV v) => new(v.X, v.Y, v.Z);

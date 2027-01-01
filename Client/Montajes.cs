@@ -22,7 +22,7 @@ internal static class Builds
         to = Plugin.Copies.From(to) ?? to;
         // Solo si de esa arma se sabe el sitio; y uno elegido vale mas que uno automatico
         if (!Plugin.Chosen.TryGet(to, out _) && (Plugin.Copies.From(from) != null || !Plugin.Found.TryGet(to, out _))) return;
-        if (Plugin.Copies.Link(from, to)) Plugin.L.LogInfo($"Montaje {from} del arma {to}");
+        Plugin.Copies.Link(from, to);
     }
 
     // Se esta creando el modelo de un arma: si es la del montaje, que nazca ya con el charm en su sitio

@@ -63,7 +63,7 @@ public struct Finger
 
 // Cadena de eslabones con la figura al final. La figura es un cuerpo solido, con su peso y su
 // inercia de giro. Calcula en los ejes del mundo, relativo al punto del que cuelga, en metros del arma.
-public sealed class Chain
+public sealed partial class Chain : ISwing
 {
     private const float Step = 1f / 720f;
     private const int Iterations = 8;
@@ -109,14 +109,17 @@ public sealed class Chain
     private readonly Vector3 _x0;                // centro de la figura en el modelo
     private bool _started;
 
-    public float Gravity = 2f, Inertia = 0.73f, Damping = 8f, Bend = 0.7f;
-    public List<Placed> Obstacles = new();
-    public Vector3 Offset;                       // centro de la argolla, en el arma
+    public float Gravity { get; set; } = 2f;
+    public float Inertia { get; set; } = 0.73f;
+    public float Damping { get; set; } = 8f;
+    public float Bend = 0.7f;
+    public List<Placed> Obstacles { get; } = new();
+    public Vector3 Offset { get; set; }                       // centro de la argolla, en el arma
     public bool Solid = true;                    // la cadena y la figura chocan con el soporte
     public Vector3 Shift;                        // cuanto se aparta la anilla de su sitio en el modelo
     public bool Asleep => _asleep;
     // Las manos que sujetan el arma, siempre en el mismo orden; vacio si no hay
-    public Finger[] Hands = Array.Empty<Finger>();
+    public Finger[] Hands { get; set; } = Array.Empty<Finger>();
 
     // En eslabones. Cuanto mas pesa, mas tensa va la cadena
     public float FigureWeight
@@ -177,6 +180,9 @@ public sealed class Chain
     public float Reach => _reach[_last] + 2 * _hook.Length() + _core;
 
     public void Reset() => _started = false;
+
+    // Ya cuelga: lo siguiente no cuesta nada. Empezar de nuevo son unos diez milisegundos
+    public bool Ready => _started;
 
     // Giros de cada pieza respecto al arma
     public Quaternion[] Update(Vector3 anchor, Quaternion weapon, float dt)
@@ -1011,39 +1017,12 @@ public sealed class Chain
         return Quaternion.Normalize(new Quaternion(Vector3.Cross(a, b), w));
     }
 
-    // Para las pruebas: donde se dibuja de verdad, sin estirar. El punto _n es el centro de la figura
-    public Vector3 Point(int i, Quaternion weapon)
-    {
-        var at = Offset + Shift;
-        for (var k = 0; k < Math.Min(i, _last); k++) at += Vector3.Transform(_rest[k + 1] - _rest[k], _pose[k]);
-        return i == _n ? at - Vector3.Transform(_hook, _pose[_last]) : at;
-    }
-    public Vector3 Corner(int i, Quaternion weapon) => Point(_n, weapon) + Vector3.Transform(_corners[i], _pose[_last]);
-    public int Count => _n;
     public float Depth(Vector3 local)
     {
         var d = Shape.Far;
         foreach (var o in Obstacles)
             d = MathF.Min(d, o.Shape.Distance(Vector3.Transform(local - o.Position, Quaternion.Conjugate(o.Rotation)) / o.Scale) * o.Scale);
         return d;
-    }
-    // Cuanto se hunde el alambre en el soporte, mirado con mucho mas detalle que en la simulacion
-    public float RingDepth()
-    {
-        var deep = 0f;
-        for (var i = 0; i < 360; i++)
-        {
-            var spoke = Vector3.Transform((_ringU * MathF.Cos(i * MathF.Tau / 360) + _ringV * MathF.Sin(i * MathF.Tau / 360)), _pose[0]);
-            var at = Shift + Vector3.Transform(_ringRest, _pose[0]) + spoke * (Holder.RingRadius * _size);
-            deep = MathF.Max(deep, Holder.WireFlat - Holder.Distance(Vector3.Transform(at, _unframe) / _size));
-        }
-        return deep;
-    }
-    public float Stretch()
-    {
-        var m = Vector3.Distance(_p[_last], _x + Vector3.Transform(_hook, _q)) / _hook.Length();
-        for (var i = 1; i < _last; i++) m = MathF.Max(m, MathF.Abs(Vector3.Distance(_p[i], _p[i + 1]) / _len[i] - 1));
-        return m;
     }
 }
 

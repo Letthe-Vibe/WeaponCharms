@@ -37,7 +37,6 @@ internal static class Bodies
     // Las de los PMC se olvidan aparte: por muchos que haya, no echan a las del jugador
     private static readonly List<string> Order = new(), Guests = new();
     private static readonly HashSet<string> Failed = new();
-    private static int _logs, _photos;
 
     // El trabajo en marcha: uno cada vez
     private static string _key;
@@ -45,7 +44,6 @@ internal static class Bodies
     private static Task<Body> _task;
     private static NV _center;
     private static float _half;
-    private static float _began;
     private static Around _around;
     private static bool _guest;
 
@@ -96,8 +94,7 @@ internal static class Bodies
         _center = center;
         _half = reach + Margin;
         _around = Look(frame, center, reach);
-        _began = Time.realtimeSinceStartup;
-        _scan = new Scan(frame, (filter, path) => IsMagazine(path) || IsNear(filter, frame, center, reach + Margin)) { Gentle = guest };
+        _scan = new Scan(frame, (filter, path) => IsMagazine(path) || IsNear(filter, frame, center, reach + Margin)) { Gentle = true };
         return null;
     }
 
@@ -127,7 +124,6 @@ internal static class Bodies
         else
         {
             Keep(_key, _task.Result, _around, _guest);
-            if (_logs++ < 40) Plugin.L.LogInfo($"Colision lista: {_scan.Surface.Parts.Count} piezas cercanas, a la vista {_around.Seen}, vez {_task.Result.Redone + 1}, cargador {_task.Result.Magazine != null}, {(Time.realtimeSinceStartup - _began) * 1000:F0} ms");
         }
         Clear();
     }
@@ -179,7 +175,6 @@ internal static class Bodies
         var old = body;
         if (Failed.Contains(key)) return old;
         var around = Look(frame, center, reach);
-        var began = Time.realtimeSinceStartup;
         try
         {
             if (key == _key && _task != null && !photo) (body, around) = (_task.Result, _around);
@@ -198,7 +193,6 @@ internal static class Bodies
             return old;
         }
         Keep(key, body, around);
-        if (_photos++ < 40) Plugin.L.LogInfo($"Forma del arma calculada de una vez{(photo ? " para un icono" : "")}: {around.Count} piezas cercanas, a la vista {around.Seen}, vez {body.Redone + 1}, en {(Time.realtimeSinceStartup - began) * 1000:F0} ms");
         return body;
     }
 
@@ -231,16 +225,18 @@ internal static class Bodies
 
     private static bool IsNear(MeshFilter filter, Transform frame, NV center, float half)
     {
+        // Cuatro puntos bastan para saber como esta puesta la pieza; lo demas, sin preguntar al motor
         var box = filter.sharedMesh.bounds;
         var from = filter.transform;
-        Vector3 lo = new(9, 9, 9), hi = -lo;
-        for (var i = 0; i < 8; i++)
+        Vector3 middle = box.center, wide = box.extents;
+        NV To(float x, float y, float z)
         {
-            var corner = box.center + Vector3.Scale(box.extents, new Vector3((i & 1) * 2 - 1, (i & 2) - 1, (i & 4) / 2 - 1));
-            var p = frame.InverseTransformPoint(from.TransformPoint(corner));
-            lo = Vector3.Min(lo, p);
-            hi = Vector3.Max(hi, p);
+            var p = frame.InverseTransformPoint(from.TransformPoint(new Vector3(x, y, z)));
+            return new NV(p.x, p.y, p.z);
         }
-        return lo.x < center.X + half && hi.x > center.X - half && lo.y < center.Y + half && hi.y > center.Y - half && lo.z < center.Z + half && hi.z > center.Z - half;
+        NV o = To(middle.x, middle.y, middle.z), i = To(middle.x + 1, middle.y, middle.z) - o, j = To(middle.x, middle.y + 1, middle.z) - o, k = To(middle.x, middle.y, middle.z + 1) - o;
+        var reach = NV.Abs(i) * wide.x + NV.Abs(j) * wide.y + NV.Abs(k) * wide.z + new NV(half);
+        var away = NV.Abs(o - center);
+        return away.X < reach.X && away.Y < reach.Y && away.Z < reach.Z;
     }
 }

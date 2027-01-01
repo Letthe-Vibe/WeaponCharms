@@ -47,20 +47,14 @@ public class WeaponIconPatch : ModulePatch
     {
         try
         {
-            var count = 0;
             foreach (var found in UnityEngine.Object.FindObjectsByType(Il2CppInterop.Runtime.Il2CppType.Of<ItemView>(), UnityEngine.FindObjectsInactive.Include))
             {
                 var view = found?.TryCast<ItemView>();
                 var item = view == null ? null : view.Item;
                 if (item == null || item.Id.ToString() != itemId) continue;
-                try
-                {
-                    view.RefreshIcon();
-                    count++;
-                }
+                try { view.RefreshIcon(); }
                 catch (Exception e) { Plugin.L.LogWarning("Una casilla no se pudo actualizar: " + e.Message); }
             }
-            Plugin.L.LogInfo($"Icono del arma actualizado en {count} casillas");
         }
         catch (Exception e) { Plugin.L.LogError(e); }
     }

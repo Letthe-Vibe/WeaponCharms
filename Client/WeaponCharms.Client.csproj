@@ -3,11 +3,12 @@
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>disable</ImplicitUsings>
     <Nullable>disable</Nullable>
-    <Version>1.0.1</Version><DebugType>none</DebugType><EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <Version>1.1.0</Version><DebugType>none</DebugType><EnableDefaultCompileItems>false</EnableDefaultCompileItems>
     <Game Condition="'$(Game)'==''">C:\SPT</Game>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="Cliente.cs;Fisica.cs;Soporte.cs;Zoom.cs;Lente.cs;Manos.cs;Balanceo.cs;Superficie.cs;Sitios.cs;Campo.cs;Colision.cs;Icono.cs;Vigia.cs;Distribucion.cs;Dibujo.cs;Fantasma.cs;Interfaz.cs;Montajes.cs;Reposo.cs;Caida.cs;Sueltos.cs;Idioma.cs;Guardar.cs;Copias.cs;Lector.cs;Menu.cs" />
+    <Compile Include="Cliente.cs;Fisica.cs;Soporte.cs;Zoom.cs;Lente.cs;Manos.cs;Balanceo.cs;Superficie.cs;Sitios.cs;Campo.cs;Colision.cs;Icono.cs;Vigia.cs;Distribucion.cs;Dibujo.cs;Fantasma.cs;Interfaz.cs;Montajes.cs;Reposo.cs;Caida.cs;Sueltos.cs;Idioma.cs;Guardar.cs;Copias.cs;Lector.cs;Menu.cs;Chapas.cs;Manojo.cs;Cadenas.cs" />
 
     <Reference Include="$(Game)\BepInEx\interop\*.dll" Private="false" />
     <Reference Include="$(Game)\BepInEx\core\BepInEx.Core.dll;$(Game)\BepInEx\core\BepInEx.Unity.IL2CPP.dll;$(Game)\BepInEx\core\Il2CppInterop.Runtime.dll;$(Game)\BepInEx\core\Il2CppInterop.Common.dll;$(Game)\BepInEx\core\0Harmony.dll" Private="false" />

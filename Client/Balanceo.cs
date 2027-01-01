@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Threading.Tasks;
 using UnityEngine;
 using NQ = System.Numerics.Quaternion;
 using NV = System.Numerics.Vector3;
@@ -18,10 +19,21 @@ public class SwingDriver : MonoBehaviour
     // Despues de que el juego haya movido el arma
     public void LateUpdate()
     {
+        Scan.Steady = true;
+        try { Swing(); }
+        finally { Scan.Steady = false; }
+    }
+
+    private void Swing()
+    {
         Loose.Step();
         if (_errors >= 5) return;
         try
         {
+            Tags.Look();
+            DressedTag.Sweep();
+            HangingTags.Late();
+            Hanging.Late();
             Bodies.Step();
             _idle -= Time.deltaTime;
             var prepare = _idle <= 0;
@@ -50,21 +62,22 @@ public class SwingDriver : MonoBehaviour
                 var seen = bone.gameObject.activeInHierarchy;
                 _hanging.TryGetValue(bone.Pointer, out var h);
                 var charm = bone.childCount > 0 ? bone.GetChild(0) : null;
-                if (h != null && (h.Bone == null || !h.OnWeapon || (seen || charm != null) && !h.Holds(charm)))
+                var tags = Tags.Any(bone);
+                if (h != null && (h.Bone == null || !h.OnWeapon || (seen || charm != null || tags) && !h.Holds(charm)))
                 {
                     h.Release();
                     _hanging.Remove(bone.Pointer);
                     h = null;
                 }
-                if (charm == null || !seen && !prepare)
+                if (charm == null && !tags || !seen && !prepare)
                 {
                     h?.Pause();
                     continue;
                 }
                 if (h == null)
                 {
-                    Loose.ForPhoto(charm);
-                    h = Hanging.Create(bone, charm);
+                    if (!tags) Loose.ForPhoto(charm);
+                    h = tags ? HangingTags.Create(bone) : Hanging.Create(bone, charm);
                     if (h == null) continue;
                     h.Guest = guest != null;
                     _hanging[bone.Pointer] = h;
@@ -83,7 +96,8 @@ public class SwingDriver : MonoBehaviour
                 {
                     // Solo se olvida este llavero; en el siguiente fotograma empieza de nuevo
                     _hanging.Remove(bone.Pointer);
-                    h.Hide(false);
+                    if (h is HangingTags) HangingTags.Failed();
+                    else h.Hide(false);
                     if (_logged++ < 5) Plugin.L.LogError(e);
                 }
             }
@@ -98,7 +112,8 @@ public class SwingDriver : MonoBehaviour
 
     internal static void Settle(Transform bone, bool now)
     {
-        if (bone.childCount > 0) Hanging.Create(bone, bone.GetChild(0))?.Settle(now);
+        if (Tags.Any(bone)) HangingTags.ForPhoto(bone, now);
+        else if (bone.childCount > 0) Hanging.Create(bone, bone.GetChild(0))?.Settle(now);
     }
 
     private static SwingDriver _me;
@@ -132,32 +147,41 @@ public class SwingDriver : MonoBehaviour
     }
 }
 
-internal sealed class Hanging
+internal class Hanging
 {
     internal Transform Bone;
     internal bool Guest;                 // la lleva un PMC
-    private Transform _charm, _weapon;
+    private Transform _charm;
+    protected Transform _weapon;
     private Transform[] _pieces;
     private NQ[] _restLocal;             // giro original de cada pieza respecto a la anterior
-    private Chain _chain;
-    private float _size;
+    protected ISwing _chain;
+    private Chain _figure;               // la misma, si es un charm
+    private (NV[] Joints, NV Center, NV Half, string Name) _mould;     // las medidas del charm
+    private Task _starting;              // se esta colgando en otro hilo: hasta que acabe no se toca la cadena
+    private float _startedFor;
+    private bool _atOnce;
+    private NV _lastAnchor;
+    protected float _size;
     private NQ _frame = NQ.Identity;     // de los ejes del modelo a los del punto del que cuelga
-    private bool _still = true;
-    private float _look;
-    private Body _body;
-    private Transform _magazine;
+    protected bool _still = true;
+    protected float _look;
+    protected Body _body;
+    protected Transform _magazine;
     private string _key, _bodyKey, _bodyGun;
-    private Renderer[] _drawn;
-    private bool _hidden, _met, _placing;
+    protected Renderer[] _drawn;
+    protected bool _hidden;
+    protected bool _patient;             // puede esperar a que la forma del arma se calcule en segundo plano
+    private bool _met, _placing;
     private int _same, _waited, _lost;
     private Hands _hands;
     private Finger[] _fingers;
     private float _handsLook;
 
-    internal bool Holds(Transform charm) => charm != null && _charm != null && charm.Pointer == _charm.Pointer;
+    internal virtual bool Holds(Transform charm) => charm != null && _charm != null && charm.Pointer == _charm.Pointer;
 
     // El juego reutiliza los soportes: puede haber pasado a otra arma con el mismo llavero
-    internal bool OnWeapon => _weapon != null && Bone.IsChildOf(_weapon);
+    internal virtual bool OnWeapon => _weapon != null && Bone.IsChildOf(_weapon);
 
     // De cada pieza cuelga la siguiente. De la figura ya no cuelga nada: lo que lleve dentro es parte de ella
     internal static Transform Next(Transform piece) => piece.name == "FIGURA" || piece.childCount == 0 ? null : piece.GetChild(0);
@@ -167,8 +191,7 @@ internal sealed class Hanging
         var model = charm.Find("modelo");
         var piece = model == null ? null : model.Find("ANILLA");
         // Sin arma (por ejemplo, al inspeccionar solo el soporte) se queda quieto
-        var weapon = bone.parent;
-        while (weapon != null && weapon.name != AttachPatch.Frame) weapon = weapon.parent;
+        var weapon = Frame(bone);
         if (piece == null || weapon == null) return null;
         var pieces = new List<Transform>();
         while (piece != null)
@@ -177,7 +200,7 @@ internal sealed class Hanging
             piece = Next(piece);
         }
         if (pieces.Count < 3) return null;
-        var h = new Hanging { Bone = bone, _charm = charm, _weapon = weapon, _pieces = pieces.ToArray(), _restLocal = new NQ[pieces.Count] };
+        var h = new Hanging { Bone = bone, _charm = charm, _weapon = weapon, _patient = true, _pieces = pieces.ToArray(), _restLocal = new NQ[pieces.Count] };
         for (var i = 0; i < h._pieces.Length; i++) h._restLocal[i] = NQ.Identity;
         // El juego reutiliza los modelos: puede venir con la postura de una foto
         h._drawn = charm.GetComponentsInChildren<Renderer>(true);
@@ -186,30 +209,44 @@ internal sealed class Hanging
         return h;
     }
 
-    // Donde esta la anilla en el modelo: el centro del agujero de la argolla. Al moverse, se aparta de ahi
-    private static readonly Vector3 Home = new(Holder.HoleAt.X, Holder.HoleAt.Y, Holder.HoleAt.Z);
-    private Vector3 HomeAt => _pieces[0].parent.TransformPoint(Home);
+    protected static Transform Frame(Transform bone)
+    {
+        var weapon = bone.parent;
+        while (weapon != null && weapon.name != AttachPatch.Frame) weapon = weapon.parent;
+        return weapon;
+    }
 
-    private void Build()
+    // Donde esta la anilla en el modelo: el centro del agujero de la argolla. Al moverse, se aparta de ahi
+    protected static readonly Vector3 Home = new(Holder.HoleAt.X, Holder.HoleAt.Y, Holder.HoleAt.Z);
+    protected virtual Vector3 HomeAt => _pieces[0].parent.TransformPoint(Home);
+
+    protected virtual void Build()
     {
         Rest();
         _size = Size();
         var joints = new NV[_pieces.Length];
         for (var i = 0; i < joints.Length; i++) joints[i] = Local(_pieces[i].position);
         var figure = _pieces[^1];
-        var box = figure.GetComponent<MeshFilter>().sharedMesh.bounds;
+        var mesh = figure.GetComponent<MeshFilter>().sharedMesh;
+        var box = mesh.bounds;
         var center = Local(figure.TransformPoint(box.center));
-        _chain = new Chain(joints, center, N(box.extents) * _size, 0.00114f * _size, _frame = NQ.Normalize(N(Quaternion.Inverse(Bone.rotation) * _pieces[0].parent.rotation)), _size) { Offset = joints[0] };
+        _frame = NQ.Normalize(N(Quaternion.Inverse(Bone.rotation) * _pieces[0].parent.rotation));
+        _mould = (joints, center, N(box.extents) * _size, $"{_charm.name} {mesh.name} {mesh.vertexCount}");
+        _starting = null;
+        _chain = _figure = Cast();
         _look = 0;
     }
 
+    private Chain Cast() => new(_mould.Joints, _mould.Center, _mould.Half, 0.00114f * _size, _frame, _size)
+        { Offset = _mould.Joints[0], Solid = Plugin.Collide.Value, FigureWeight = Plugin.Figure.Value };
+
     // El tamano lo pone el punto del soporte y lo hereda todo lo que cuelga de el
-    private float Size() => Bone.lossyScale.x / Mathf.Max(1e-4f, _weapon.lossyScale.x);
+    protected float Size() => Bone.lossyScale.x / Mathf.Max(1e-4f, _weapon.lossyScale.x);
 
     // Todo se calcula visto desde el soporte, que puede estar girado, y con las medidas del arma
-    private NV Local(Vector3 world) => N(Quaternion.Inverse(Bone.rotation) * (world - Bone.position)) / Mathf.Max(0.01f, Mathf.Abs(_weapon.lossyScale.x));
+    protected NV Local(Vector3 world) => N(Quaternion.Inverse(Bone.rotation) * (world - Bone.position)) / Mathf.Max(0.01f, Mathf.Abs(_weapon.lossyScale.x));
 
-    internal void Update(float dt)
+    internal virtual void Update(float dt)
     {
         if (!Plugin.Swing.Value)
         {
@@ -217,13 +254,25 @@ internal sealed class Hanging
             return;
         }
         if (_chain == null || Mathf.Abs(_size - Size()) > 1e-4f) Build();
+        if (_starting != null)
+        {
+            _startedFor += dt;
+            if (!_starting.IsCompleted)
+            {
+                Hide(true);
+                return;
+            }
+            var done = _starting;
+            _starting = null;
+            if (done.IsFaulted) throw done.Exception;
+            dt = MathF.Min(_startedFor, 0.3f);
+        }
         // Al cambiar la posicion con F12 cambia el punto del que cuelga
         var home = HomeAt;
         _chain.Offset = Local(home);
-        _chain.Solid = Plugin.Collide.Value;
         _chain.Inertia = Mathf.Clamp(Plugin.Force.Value, 0f, 4f);
         _chain.Gravity = Mathf.Clamp(Plugin.Weight.Value, 0.5f, 30f);
-        _chain.FigureWeight = Plugin.Figure.Value;
+        Tune();
         _chain.Damping = Mathf.Clamp(Plugin.Brake.Value, 0f, 20f);
 
         if (!Meet())
@@ -237,6 +286,7 @@ internal sealed class Hanging
             FindNow();
             // Pasa de golpe a otro sitio: empieza ya quieto, sin el latigazo del salto
             _chain.Reset();
+            _atOnce = true;
         }
         _placing = MenuDriver.Placing;
         _look -= dt;
@@ -245,12 +295,36 @@ internal sealed class Hanging
         Grip(dt);
 
         var scale = Mathf.Max(0.01f, Mathf.Abs(_weapon.lossyScale.x));
-        Show(_chain.Update(N(home) / scale, N(Bone.rotation), dt));
+        Move(N(home) / scale, N(Bone.rotation), dt);
         _still = false;
-        Hide(false);
+        Hide(_starting != null);
     }
 
-    private void Obstacles()
+    protected virtual void Tune()
+    {
+        _figure.Solid = Plugin.Collide.Value;
+        _figure.FigureWeight = Plugin.Figure.Value;
+    }
+
+    protected virtual void Move(NV anchor, NQ turn, float dt)
+    {
+        var jump = NV.Distance(anchor, _lastAnchor) > 1;
+        _lastAnchor = anchor;
+        if (_figure.Ready && !jump && dt <= 0.5f || _atOnce)
+        {
+            _atOnce = false;
+            Show(_figure.Update(anchor, turn, dt), _figure.Shift);
+            return;
+        }
+        // Colgarlo desde cero, en otro hilo: se deja de ver uno o dos fotogramas en vez de parar el juego
+        var chain = _figure;
+        chain.Reset();
+        _startedFor = 0;
+        _starting = Task.Run(() => { chain.Update(anchor, turn, 1 / 60f); });
+        Foresee();
+    }
+
+    protected void Obstacles()
     {
         _chain.Obstacles.Clear();
         if (Plugin.Collide.Value && _body != null)
@@ -261,7 +335,7 @@ internal sealed class Hanging
         }
     }
 
-    private void Show(NQ[] turns)
+    private void Show(NQ[] turns, NV moved)
     {
         // Los giros vienen respecto al soporte; cada pieza necesita el suyo respecto a la anterior
         var last = NQ.Identity;
@@ -270,27 +344,93 @@ internal sealed class Hanging
             _pieces[i].localRotation = U(NQ.Conjugate(_frame) * NQ.Conjugate(last) * turns[i] * _frame * _restLocal[i]);
             last = turns[i];
         }
-        var shift = NV.Transform(_chain.Shift, NQ.Conjugate(_frame)) / _size;
+        var shift = NV.Transform(moved, NQ.Conjugate(_frame)) / _size;
         _pieces[0].localPosition = Home + new Vector3(shift.X, shift.Y, shift.Z);
     }
 
-    // Para la foto del icono: lo deja ya colgando y quieto, sin esperar
+    // Una postura quieta ya calculada
+    private sealed record Calm(NQ[] Turns, NV Shift);
+
+    private static readonly Dictionary<string, Task<Calm>> Known = new();
+    private static readonly List<Hanging> Waiting = new();
+    private string _posed;
+    private int _tries;
+
+    // Para la foto del icono: lo deja ya colgando y quieto. El juego monta la copia pieza a pieza y avisa varias veces:
+    // hasta que va a hacer la foto (now) solo se encarga, y se calcula una vez
     internal void Settle(bool now)
     {
-        Build();
-        _chain.FigureWeight = Plugin.Figure.Value;
+        Waiting.RemoveAll(w => w.Bone == null || w.Bone.Pointer == Bone.Pointer);
+        if (!Calmed(now)) Waiting.Add(this);
+    }
+
+    // Lo que quedo encargado y no ha llegado a tener foto
+    internal static void Late()
+    {
+        for (var i = Waiting.Count - 1; i >= 0; i--)
+        {
+            var w = Waiting[i];
+            try
+            {
+                if (w.Bone != null && w._charm != null && w._charm.parent == w.Bone && w.OnWeapon && Plugin.IsPhoto(w.Bone) && !w.Calmed(false)) continue;
+            }
+            catch (Exception e) { Plugin.L.LogError(e); }
+            Waiting.RemoveAt(i);
+        }
+    }
+
+    private bool Calmed(bool now)
+    {
+        if (_figure == null) Build();
+        var body = "-";
         if (Plugin.Collide.Value)
         {
             var center = N(_weapon.InverseTransformPoint(Bone.position));
             var key = KeyAt(center, out _, out _);
-            _body = now ? Bodies.Now(key, _weapon, center, _chain.Reach, true) : Bodies.Find(key);
+            _body = now ? Bodies.Now(key, _weapon, center, _figure.Reach, true) : Bodies.Find(key);
+            // Con la forma del arma aun sin calcular no merece la pena adelantar nada
+            if (_body == null && !now && _tries++ < 60) return false;
             _magazine = _body?.Magazine == null ? null : Bodies.Magazine(_weapon);
+            if (_body != null) body = key;
         }
         Obstacles();
-        Show(_chain.Settle(NQ.Normalize(N(Quaternion.Inverse(_weapon.rotation) * Bone.rotation))));
+        var mount = NQ.Normalize(N(Quaternion.Inverse(_weapon.rotation) * Bone.rotation));
+        var posture = Posture(mount, body);
+        if (_posed == posture) return true;
+        var task = Hung(posture, mount);
+        if (!now && !task.IsCompleted) return false;
+        var calm = task.GetAwaiter().GetResult();
+        _posed = posture;
+        Show(calm.Turns, calm.Shift);
+        return true;
     }
 
-    private string KeyAt(NV center, out string gun, out bool loaded)
+    private string Posture(NQ mount, string body) =>
+        $"{_mould.Name} {_mould.Joints.Length} {_mould.Half:F3} {_size:F3} {mount.X:F3} {mount.Y:F3} {mount.Z:F3} {mount.W:F3} {Plugin.Collide.Value} {Plugin.Figure.Value:F2} {_body?.Redone} {body}";
+
+    private Task<Calm> Hung(string key, NQ mount)
+    {
+        if (Known.TryGetValue(key, out var calm) && !calm.IsFaulted) return calm;
+        if (Known.Count > 60) Known.Clear();
+        // Una cadena aparte, que nadie mas toca
+        var chain = Cast();
+        chain.Obstacles.AddRange(_chain.Obstacles);
+        return Known[key] = Task.Run(() =>
+        {
+            var turns = chain.Settle(mount);
+            return new Calm(turns, chain.Shift);
+        });
+    }
+
+    // El juego va a querer un icono nuevo del arma: su postura se adelanta ya
+    private void Foresee()
+    {
+        if (_body == null || Guest) return;
+        var mount = NQ.Normalize(N(Quaternion.Inverse(_weapon.rotation) * Bone.rotation));
+        Hung(Posture(mount, KeyAt(N(_weapon.InverseTransformPoint(Bone.position)), out _, out _)), mount);
+    }
+
+    protected string KeyAt(NV center, out string gun, out bool loaded)
     {
         var (outline, magazine) = Plugin.Outline(Bone, _weapon);
         gun = Bodies.Key(outline, center, _chain.Reach);
@@ -351,7 +491,7 @@ internal sealed class Hanging
     }
 
     // Con el arma guardada: deja encargada su forma en segundo plano
-    internal void Prepare()
+    internal virtual void Prepare()
     {
         if (!Plugin.Swing.Value || !Plugin.Collide.Value) return;
         if (_chain == null) Build();
@@ -372,11 +512,11 @@ internal sealed class Hanging
         _same = key == _key ? _same + 1 : 0;
         _key = key;
         // Si ya se conoce, sale en el primer fotograma
-        if (Guest && Bodies.Find(key) == null)
+        if ((Guest || _patient) && Bodies.Find(key) == null)
         {
             // La de un PMC se calcula en segundo plano, sin parar el juego; mientras, no se ve
-            if (_same >= 2) Bodies.Get(key, _weapon, N(_weapon.InverseTransformPoint(Bone.position)), _chain.Reach, false, true);
-            if (++_waited < 600) return false;
+            if (_same >= 2) Bodies.Get(key, _weapon, N(_weapon.InverseTransformPoint(Bone.position)), _chain.Reach, false, Guest);
+            if (++_waited < (Guest ? 600 : 90)) return false;
             return _met = true;
         }
         if (Bodies.Find(key) == null && _same < 2 && ++_waited < 10) return false;
@@ -442,7 +582,7 @@ internal sealed class Hanging
         if (_hidden != hide) Draw(!hide);
     }
 
-    private void Draw(bool visible)
+    protected virtual void Draw(bool visible)
     {
         _hidden = !visible;
         foreach (var part in _drawn)
@@ -456,7 +596,7 @@ internal sealed class Hanging
         return new Placed { Shape = shape, Position = Local(_weapon.position) + NV.Transform(moved.Position, turn), Rotation = NQ.Normalize(turn * moved.Rotation), Scale = 1 };
     }
 
-    private void Rest()
+    protected virtual void Rest()
     {
         for (var i = 0; i < _pieces.Length; i++)
             if (_pieces[i] != null) _pieces[i].localRotation = U(_restLocal[i]);
@@ -468,6 +608,8 @@ internal sealed class Hanging
         Hide(false);
         if (_still) return;
         _still = true;
+        // La que se esta colgando en otro hilo se abandona: la proxima vez se hace otra
+        if (_starting != null) (_starting, _chain, _figure) = (null, null, null);
         LetGo();
         _handsLook = 0;
         _chain?.Reset();
@@ -481,7 +623,7 @@ internal sealed class Hanging
         Pause();
     }
 
-    private static NV N(Vector3 v) => new(v.x, v.y, v.z);
-    private static NQ N(Quaternion q) => new(q.x, q.y, q.z, q.w);
+    protected static NV N(Vector3 v) => new(v.x, v.y, v.z);
+    protected static NQ N(Quaternion q) => new(q.x, q.y, q.z, q.w);
     private static Quaternion U(NQ q) => new(q.X, q.Y, q.Z, q.W);
 }

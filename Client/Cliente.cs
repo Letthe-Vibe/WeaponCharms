@@ -20,7 +20,7 @@ namespace WeaponCharms.Client;
 
 // Las armas del juego no traen un punto donde pegar el soporte. Este plugin lo crea justo antes
 // de que el juego coloque los accesorios. El llavero cuelga del punto que ya trae el soporte.
-[BepInPlugin("com.letthezoka.weaponcharms", "lettheZoka-WeaponCharms", "1.0.1")]
+[BepInPlugin("com.letthezoka.weaponcharms", "lettheZoka-WeaponCharms", "1.1.0")]
 [BepInDependency("com.sptushonka.core")]
 public class Plugin : BasePlugin
 {
@@ -61,6 +61,13 @@ public class Plugin : BasePlugin
         Enable(() => new InsertPatch());
         Enable(() => new IconPatch());
         Enable(() => new WeaponIconPatch());
+        Enable(() => new TagSlotPatch());
+        Enable(() => new TagDragPatch());
+        Enable(() => new TagDropPatch());
+        Enable(() => new TagAgainPatch());
+        Enable(() => new TagModdingPatch());
+        Enable(() => new TagVisibilityPatch());
+        Enable(() => new TagAnimationPatch());
         Enable(() => new DrawIconPatch());
         Enable(() => new BuildScreenPatch());
         Enable(() => new LootPatch());
@@ -82,6 +89,7 @@ public class Plugin : BasePlugin
         {
             AddComponent<SwingDriver>();
             L.LogInfo("Balanceo activo");
+            HangingTags.Warm();
         }
         catch (Exception e) { L.LogError(e); }
     }
@@ -224,6 +232,9 @@ public class Plugin : BasePlugin
     // El juego va a hacer la foto de este modelo, ya con todas sus piezas
     internal static void PoseForPhoto(Transform model)
     {
+        // La base suelta, sin arma, tambien puede llevar dogtags
+        foreach (var bone in Bones)
+            if (bone != null && bone.IsChildOf(model) && Tags.Any(bone) && PhotoOf(bone) == null) SwingDriver.Settle(bone, true);
         foreach (var mount in Mounts)
             if (mount.Photo && mount.Bone != null && mount.Bone.childCount > 0 && mount.Bone.IsChildOf(model)) Pose(mount, true);
     }
@@ -231,7 +242,7 @@ public class Plugin : BasePlugin
     private static void Pose(Mount mount, bool now)
     {
         foreach (var part in mount.Bone.GetComponentsInChildren<Transform>(true))
-            if (part.name == AttachPatch.CharmSlot && part.childCount > 0) SwingDriver.Settle(part, now);
+            if (part.name == AttachPatch.CharmSlot && (part.childCount > 0 || Tags.Any(part))) SwingDriver.Settle(part, now);
     }
 
     internal static void PlaceAll(string itemId)
@@ -395,19 +406,6 @@ public class Plugin : BasePlugin
         bone.localRotation = new Quaternion(pose.Rotation.X, pose.Rotation.Y, pose.Rotation.Z, pose.Rotation.W);
         bone.localScale = Vector3.one * Size;
     }
-
-    internal static string Describe(Transform bone)
-    {
-        foreach (var r in bone.GetComponentsInChildren<MeshRenderer>(true))
-        {
-            var t = r.transform;
-            var up = bone.parent.InverseTransformDirection(t.up);
-            var face = bone.parent.InverseTransformDirection(t.forward);
-            var at = bone.parent.InverseTransformPoint(t.position);
-            return $"{r.name}: eje Y ({up.x:F2} {up.y:F2} {up.z:F2}) eje Z ({face.x:F2} {face.y:F2} {face.z:F2}) posicion ({at.x:F3} {at.y:F3} {at.z:F3})";
-        }
-        return "sin malla";
-    }
 }
 
 // Punto donde se pega el soporte en un arma visible
@@ -424,14 +422,14 @@ internal sealed class Mount
     internal bool IsM4;
     internal bool Guest, Far;            // la lleva otro; y ademas esta lejos
     internal bool Photo;                 // copia que el juego usa para dibujar el icono
-    internal System.Numerics.Vector3 Guess;
+    // Solo hace falta si aun no tiene sitio, y mirarlo cuesta
+    internal System.Numerics.Vector3 Guess => _guess ??= AttachPatch.Guess(Frame);
+    private System.Numerics.Vector3? _guess;
 }
 
 // Cuando el juego coloca el soporte fijamos su sitio, y cuando cuelga el llavero lo balanceamos
 public class InsertPatch : ModulePatch
 {
-    private static int _logs;
-
     protected override MethodBase GetTargetMethod() =>
         AccessTools.Method(typeof(ContainerCollectionView.SlotView), nameof(ContainerCollectionView.SlotView.InsertItem));
 
@@ -443,9 +441,13 @@ public class InsertPatch : ModulePatch
             var bone = __instance.Bone;
             if (bone == null) return;
             var name = bone.name;
-            if (name != AttachPatch.MountSlot && name != AttachPatch.CharmSlot) return;
+            if (name != AttachPatch.MountSlot && Tags.IndexOf(name) < 0) return;
+            if (Tags.IsTag(__instance.Item))
+            {
+                HangTag(__instance, name);
+                return;
+            }
             Handle(bone, name);
-            var log = _logs++ < 6;
             // El juego puede retocar la pieza justo despues: repasamos en el siguiente fotograma
             MainThread.Post(() =>
             {
@@ -453,12 +455,37 @@ public class InsertPatch : ModulePatch
                 {
                     if (bone == null) return;
                     Handle(bone, name);
-                    if (log) Plugin.L.LogInfo($"{name}: {Plugin.Describe(bone)}");
                 }
                 catch (Exception e) { Plugin.L.LogError(e); }
             });
         }
         catch (Exception e) { Plugin.L.LogError(e); }
+    }
+
+    private static void HangTag(ContainerCollectionView.SlotView view, string name)
+    {
+        var (model, item, index) = (view.ItemView, view.Item, Tags.IndexOf(name));
+        if (model == null) return;
+        Tags.Hang(model, item, index);
+        var first = view.Bone.parent == null ? null : view.Bone.parent.Find(AttachPatch.CharmSlot);
+        if (first != null)
+        {
+            Plugin.Track(first);
+            Plugin.Pose(first);
+        }
+        MainThread.Post(() =>
+        {
+            try
+            {
+                // Puede que en ese fotograma ya lo hayan quitado
+                if (model != null && model.parent != null && model.parent.name == name)
+                {
+                    Tags.Hang(model, item, index);
+                    if (first != null) Plugin.Pose(first);
+                }
+            }
+            catch (Exception e) { Plugin.L.LogError(e); }
+        });
     }
 
     private static void Handle(Transform bone, string name)
@@ -477,7 +504,6 @@ public class AttachPatch : ModulePatch
     internal const string Frame = "weapon";
     internal const string M4A1 = "5447a9cd4bdc2dbd208b4567";
     private static readonly HashSet<string> Logged = new();
-    private static int _copies;
 
     protected override MethodBase GetTargetMethod() => AccessTools.Method(typeof(ObjectsFactory), nameof(ObjectsFactory.AttachMods));
 
@@ -488,13 +514,14 @@ public class AttachPatch : ModulePatch
         {
             var item = __0?.TryCast<CompoundItem>();
             var root = __1?.GameObject;
-            if (item?.Slots == null || root == null || !HasSlot(item.Slots)) return;
+            if (item?.Slots == null || root == null) return;
+            if (Plugin.IsOurs(item)) Tags.AddHooks(root);
+            if (!HasSlot(item.Slots)) return;
 
             var isM4 = item.TemplateId.ToString() == M4A1;
             var id = item.Id.ToString();
             // El arma de un PMC puede ser igual que una del jugador, pero no es la copia de un icono
             var original = Stow.IsGuest(item) ? id : Plugin.Copies.Original(id, Plugin.Print(item), Time.realtimeSinceStartup);
-            if (original != id && _copies++ < 5) Plugin.L.LogInfo($"Dibujando el icono de {original} con su copia {id}");
             if (original == id && Plugin.HasMount(item)) Stow.Add(item);
             if (original == id) Builds.Adopt(item);
             // El arma puede traer varias versiones del modelo: preparamos todas
@@ -508,19 +535,16 @@ public class AttachPatch : ModulePatch
                     bone = new GameObject(MountSlot) { layer = frame.gameObject.layer }.transform;
                     bone.SetParent(frame, false);
                 }
-                var guess = isM4 ? Vector3.zero : Guess(frame);
-                Plugin.AddMount(new Mount { Item = item, Bone = bone, Frame = frame, ItemId = original, Photo = original != id, IsM4 = isM4, Guess = new(guess.x, guess.y, guess.z) });
+                Plugin.AddMount(new Mount { Item = item, Bone = bone, Frame = frame, ItemId = original, Photo = original != id, IsM4 = isM4 });
                 count++;
             }
-            if (!Logged.Add(root.name)) return;
-            if (count == 0) Plugin.L.LogWarning("No encuentro donde pegar el soporte en " + root.name);
-            else Plugin.L.LogInfo($"Punto del soporte creado en {root.name} ({count})");
+            if (count == 0 && Logged.Add(root.name)) Plugin.L.LogWarning("No encuentro donde pegar el soporte en " + root.name);
         }
         catch (Exception e) { Plugin.L.LogError(e); }
     }
 
     // Para el primer instante, mientras se busca un sitio de verdad: el lado izquierdo de la pieza mas grande del cuerpo
-    private static Vector3 Guess(Transform frame)
+    internal static System.Numerics.Vector3 Guess(Transform frame)
     {
         var best = 0f;
         var spot = new Vector3(-0.02f, -0.35f, 0f);
@@ -544,7 +568,7 @@ public class AttachPatch : ModulePatch
             best = volume;
             spot = new Vector3(lo.x, (lo.y + hi.y) / 2, lo.z + size.z * 0.65f);
         }
-        return spot;
+        return new(spot.x, spot.y, spot.z);
     }
 
     private static bool IsBody(Transform part, Transform frame)
@@ -578,13 +602,13 @@ public class IconPatch : ModulePatch
         try
         {
             var id = __0?.ID;
-            if (id != AttachPatch.MountSlot && id != AttachPatch.CharmSlot) return;
+            if (id != AttachPatch.MountSlot && Tags.IndexOf(id) < 0) return;
             var key = "Slots/" + id;
             var cache = ResourcesCache._storage;
             if (cache.ContainsKey(key) && cache[key] != null) return;
             var sprite = ResourcesCache.Pop<Sprite>("Slots/mod_tactical");
             if (sprite != null) cache[key] = sprite;
-            if (Logged.Add(id)) Plugin.L.LogInfo($"Icono de la ranura {id}: " + (sprite != null ? "listo" : "no encontrado"));
+            else if (Logged.Add(id)) Plugin.L.LogWarning("No hay dibujo para la ranura " + id);
         }
         catch (Exception e) { Plugin.L.LogError(e); }
     }

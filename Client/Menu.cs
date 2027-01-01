@@ -34,7 +34,6 @@ internal sealed class Scan
     internal readonly Surface Surface = new();
     internal bool Done => _todo.Count == 0 || _broken;
     internal static bool Broken => _broken;
-    internal int Percent => _total == 0 ? 100 : 100 * (_total - _todo.Count) / _total;
     internal Transform Frame => _frame;
     internal bool Alive => _frame != null;
     internal bool Gentle;                // reparte tambien lo que ya estaba leido
@@ -54,6 +53,12 @@ internal sealed class Scan
     // seen: el juego la esta dibujando. Un arma guardada tiene sus piezas ocultas, pero son las mismas
     internal static List<(MeshFilter Filter, string Path, bool Body)> Pieces(Transform frame, out bool seen)
     {
+        // Dentro de un mismo repaso el arma no cambia, y se pregunta varias veces
+        if (Steady && _piecesOf == frame.Pointer && _piecesAt == Time.frameCount)
+        {
+            seen = _piecesSeen;
+            return _pieces;
+        }
         var all = new List<(MeshFilter, string, bool)>();
         var drawn = new List<(MeshFilter, string, bool)>();
         foreach (var filter in frame.GetComponentsInChildren<MeshFilter>(true))
@@ -78,8 +83,15 @@ internal sealed class Scan
             }
         }
         seen = drawn.Count > 0 && drawn.Count * 2 >= all.Count;
-        return seen ? drawn : all;
+        var result = seen ? drawn : all;
+        if (Steady) (_pieces, _piecesSeen, _piecesOf, _piecesAt) = (result, seen, frame.Pointer, Time.frameCount);
+        return result;
     }
+    internal static bool Steady;                 // nadie esta cambiando piezas en este momento
+    private static List<(MeshFilter Filter, string Path, bool Body)> _pieces;
+    private static bool _piecesSeen;
+    private static IntPtr _piecesOf;
+    private static int _piecesAt = -1;
 
     internal void Step()
     {
@@ -214,6 +226,7 @@ public class MenuDriver : MonoBehaviour
             Menu();
             if (Placing) return;
             Stow.Update();
+            TagsInHands.Update();
             Recheck();
             FindFirstSpot();
         }
@@ -351,8 +364,9 @@ public class MenuDriver : MonoBehaviour
         var known = _unseen.Count > 0;
         foreach (var renderer in _mount.Bone.GetComponentsInChildren<MeshRenderer>(true))
         {
+            // Lo que ya estaba oculto por otro motivo no se vuelve a ensenar al terminar
+            if (!known && !renderer.forceRenderingOff) _unseen.Add(renderer);
             renderer.forceRenderingOff = true;
-            if (!known) _unseen.Add(renderer);
         }
     }
 
@@ -477,8 +491,7 @@ public class MenuDriver : MonoBehaviour
             return;
         }
         var spot = pin.Spot;
-        var holders = Plugin.Keep(Plugin.Chosen, mount, spot);
-        Plugin.L.LogInfo($"Soporte sobre {(holders.Length == 0 ? "el cuerpo del arma" : string.Join('/', holders))}, colocado en ({spot.Pose.Position.X:F4} {spot.Pose.Position.Y:F4} {spot.Pose.Position.Z:F4}), desnivel {spot.Relief * 1000:F2} mm");
+        Plugin.Keep(Plugin.Chosen, mount, spot);
         Stop(true);
         WeaponIconPatch.Refresh(_id);
     }
@@ -508,10 +521,6 @@ public class MenuDriver : MonoBehaviour
         _scan = null;
         Hud.Hide(Screen);
         Close.Begin(Screen._weaponPreview);
-        var camera = Screen._weaponPreview.WeaponPreviewCamera;
-        if (camera == null) return;
-        var area = camera.pixelRect;
-        Plugin.L.LogInfo($"Menu abierto. Pantalla {UnityEngine.Screen.width}x{UnityEngine.Screen.height}, camara ({area.x:F0} {area.y:F0} {area.width:F0} {area.height:F0}), textura {camera.targetTexture != null}");
     }
 
     private void Stop(bool placed)
@@ -586,7 +595,6 @@ public class MenuDriver : MonoBehaviour
             Plugin.Place(mount);
             // El sitio encontrado tambien se perdio: hay que buscar otro
             if (mount.State == MountState.None) mount.Searched = false;
-            if (Plugin.Fell(mount)) Plugin.L.LogInfo("Se quito la pieza donde estaba pegado el soporte");
         }
     }
 
@@ -630,7 +638,6 @@ public class MenuDriver : MonoBehaviour
         {
             if (!_search.MoveNext())
             {
-                Plugin.L.LogInfo("Sin sitio plano para empezar en esta arma");
                 _auto = null;
                 return;
             }
@@ -638,7 +645,6 @@ public class MenuDriver : MonoBehaviour
             Plugin.Keep(Plugin.Found, _auto, spot);
             Plugin.PlaceAll(_auto.ItemId);
             WeaponIconPatch.Refresh(_auto.ItemId);
-            Plugin.L.LogInfo($"Sitio inicial encontrado, desnivel {spot.Relief * 1000:F2} mm");
             _auto = null;
             return;
         }
@@ -670,10 +676,7 @@ public class MenuDriver : MonoBehaviour
         }
         Plugin.Keep(Plugin.Found, mount, spot);
         Plugin.PlaceAll(mount.ItemId);
-        if (_guests++ < 20) Plugin.L.LogInfo($"Sitio de un PMC: {spot.Path}, ({spot.Pose.Position.X:F3} {spot.Pose.Position.Y:F3} {spot.Pose.Position.Z:F3}), desnivel {spot.Relief * 1000:F2} mm");
     }
-
-    private static int _guests;
 
     // A la derecha del boton de volver; si no se sabe donde esta, abajo en el centro
     private static Box ButtonRect()
